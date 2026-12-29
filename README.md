@@ -10,7 +10,7 @@ Built during **Gemini 4 Sprints, Hyderabad**.
 
 - **Live App (Cloud Run):** https://billguard-ai-805758267668.asia-south1.run.app
 - **Source Repository:** https://github.com/praharshamaroju/billguard-ai
-- **Demo Video:** [Add YouTube Unlisted link]
+- **Demo Video:** https://youtu.be/lQQghJaA5Fc
 
 ---
 
