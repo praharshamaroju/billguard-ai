@@ -1,9 +1,13 @@
 .env
 .env.*
 !.env.example
+node_modules/
+dist/
+*.log
+*service-account*.json
 __pycache__/
 *.py[cod]
 .venv/
 venv/
-.DS_Store
-Thumbs.db
+.pytest_cache/
+.coverage

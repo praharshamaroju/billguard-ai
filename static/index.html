@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BillGuard AI — Accounts Payable Verification Ledger</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <line x1="7" y1="8.5" x2="17" y2="8.5" />
+            <line x1="7" y1="12.5" x2="13" y2="12.5" />
+            <polyline points="12.5 16 14.5 18 18 14" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1 class="brand-title">BillGuard AI</h1>
+          <span class="brand-sep" aria-hidden="true">/</span>
+          <span class="brand-subtitle">AP 3-Way Verification</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="healthPill" class="health-status health-loading" title="Checking backend status...">
+          <span class="health-dot"></span>
+          <span id="healthText">Checking...</span>
+        </div>
+
+        <a href="/api/verifications/export.csv" class="btn btn-secondary btn-sm" download="billguard_approved_bills.csv">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          Export CSV
+        </a>
+
+        <button id="resetDemoBtn" type="button" class="btn btn-secondary btn-sm btn-reset-subtle" title="Clear all verification records (confirmation required)">
+          Reset Demo
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="toastContainer" class="toast-container no-print" aria-live="polite"></div>
+
+    <!-- Unified KPI Ledger Strip -->
+    <section id="cfoCommandBar" class="kpi-ledger no-print" aria-label="Accounts Payable Ledger Metrics">
+      <button type="button" class="ledger-cell" data-cfo-filter="FLAGGED" title="Filter audit log to Flagged &amp; Duplicate bills">
+        <span class="ledger-label">Cash Protected</span>
+        <strong id="cfoCashProtected" class="ledger-value mono text-teal">Rs 0</strong>
+        <span id="cfoProtectedSub" class="ledger-sub">0 mismatches &bull; 0 duplicates</span>
+      </button>
+
+      <button type="button" class="ledger-cell" data-cfo-filter="APPROVED" title="Filter audit log to Approved bills">
+        <span class="ledger-label">Approved Payable</span>
+        <strong id="cfoApprovedPayable" class="ledger-value mono">Rs 0</strong>
+        <span id="cfoApprovedSub" class="ledger-sub">0 bills &bull; 0 synced to Sheets</span>
+      </button>
+
+      <button type="button" class="ledger-cell" data-cfo-filter="" title="Show all verified bills">
+        <span class="ledger-label">Bills Audited</span>
+        <strong id="cfoTotalAudited" class="ledger-value mono">0</strong>
+        <span id="cfoAuditedSub" class="ledger-sub">0% clean approval rate</span>
+      </button>
+
+      <button type="button" id="cfoQueueCard" class="ledger-cell" data-cfo-filter="NEEDS_REVIEW" title="Filter audit log to items requiring action">
+        <span class="ledger-label">Action Queue</span>
+        <strong id="cfoActionQueue" class="ledger-value mono">0</strong>
+        <span id="cfoQueueSub" class="ledger-sub">0 flagged &bull; 0 needs review</span>
+      </button>
+    </section>
+
+    <!-- Compact Utility Upload Console -->
+    <section class="panel upload-section no-print" aria-labelledby="uploadHeading">
+      <div class="panel-header">
+        <div class="panel-header-left">
+          <h2 id="uploadHeading" class="panel-title">Verify Document Bundle</h2>
+          <span class="panel-meta">PNG, JPEG, WEBP, or PDF &bull; max 8 MB per file</span>
+        </div>
+        <button id="clearFilesBtn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+      </div>
+
+      <form id="verifyForm" novalidate>
+        <div class="dropzone-grid">
+          <!-- Invoice Dropzone -->
+          <div class="dropzone" data-slot="invoice" tabindex="0" role="button" aria-label="Upload Tax Invoice (Required)">
+            <input id="invoiceInput" type="file" name="invoice_file" accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf" hidden />
+            <div class="dropzone-head">
+              <span class="slot-label">Tax Invoice</span>
+              <span class="slot-req mono">REQ</span>
+            </div>
+            <div class="dropzone-empty">
+              <span class="drop-prompt">Drop file or <strong>browse</strong></span>
+              <span class="drop-hint">Vendor bill / GST invoice</span>
+            </div>
+            <div class="dropzone-selected hidden">
+              <img class="file-thumb hidden" data-zoom-slot="invoice" alt="Invoice preview" title="Click to zoom" />
+              <div class="file-meta">
+                <span class="file-name"></span>
+                <span class="file-size mono"></span>
+              </div>
+              <button type="button" class="btn-remove-file" data-remove="invoice" title="Remove file" aria-label="Remove invoice">&times;</button>
+            </div>
+          </div>
+
+          <!-- Purchase Order Dropzone -->
+          <div class="dropzone" data-slot="po" tabindex="0" role="button" aria-label="Upload Purchase Order (Optional)">
+            <input id="poInput" type="file" name="po_file" accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf" hidden />
+            <div class="dropzone-head">
+              <span class="slot-label">Purchase Order</span>
+              <span class="slot-opt mono">OPT</span>
+            </div>
+            <div class="dropzone-empty">
+              <span class="drop-prompt">Drop file or <strong>browse</strong></span>
+              <span class="drop-hint">Ordered qty &amp; unit price</span>
+            </div>
+            <div class="dropzone-selected hidden">
+              <img class="file-thumb hidden" data-zoom-slot="po" alt="Purchase order preview" title="Click to zoom" />
+              <div class="file-meta">
+                <span class="file-name"></span>
+                <span class="file-size mono"></span>
+              </div>
+              <button type="button" class="btn-remove-file" data-remove="po" title="Remove file" aria-label="Remove purchase order">&times;</button>
+            </div>
+          </div>
+
+          <!-- Delivery Note Dropzone -->
+          <div class="dropzone" data-slot="dn" tabindex="0" role="button" aria-label="Upload Delivery Note or Challan (Optional)">
+            <input id="dnInput" type="file" name="delivery_note_file" accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf" hidden />
+            <div class="dropzone-head">
+              <span class="slot-label">Delivery Note / Challan</span>
+              <span class="slot-opt mono">OPT</span>
+            </div>
+            <div class="dropzone-empty">
+              <span class="drop-prompt">Drop file or <strong>browse</strong></span>
+              <span class="drop-hint">Signed qty &amp; overrides</span>
+            </div>
+            <div class="dropzone-selected hidden">
+              <img class="file-thumb hidden" data-zoom-slot="dn" alt="Delivery note preview" title="Click to zoom" />
+              <div class="file-meta">
+                <span class="file-name"></span>
+                <span class="file-size mono"></span>
+              </div>
+              <button type="button" class="btn-remove-file" data-remove="dn" title="Remove file" aria-label="Remove delivery note">&times;</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4-Step Staged Loading Stepper -->
+        <div id="verifyProgressPanel" class="progress-panel hidden" role="status" aria-live="polite">
+          <div class="progress-header">
+            <div class="progress-title-row">
+              <span class="spinner spinner-dark" aria-hidden="true"></span>
+              <strong id="progressHeadline">Verifying document bundle...</strong>
+            </div>
+            <span id="progressElapsed" class="progress-timer mono">0.0s</span>
+          </div>
+          <ol class="progress-steps">
+            <li class="progress-step" data-step="0">
+              <span class="step-dot mono">1</span>
+              <div class="step-copy">
+                <span class="step-name">Upload &amp; Validate</span>
+                <span class="step-desc">MIME &amp; 8 MB check</span>
+              </div>
+            </li>
+            <li class="progress-step" data-step="1">
+              <span class="step-dot mono">2</span>
+              <div class="step-copy">
+                <span class="step-name">Gemini OCR</span>
+                <span class="step-desc">Fact-only JSON extraction</span>
+              </div>
+            </li>
+            <li class="progress-step" data-step="2">
+              <span class="step-dot mono">3</span>
+              <div class="step-copy">
+                <span class="step-name">Decimal Math</span>
+                <span class="step-desc">Qty, price &amp; GST checks</span>
+              </div>
+            </li>
+            <li class="progress-step" data-step="3">
+              <span class="step-dot mono">4</span>
+              <div class="step-copy">
+                <span class="step-name">Firestore &amp; Ledger</span>
+                <span class="step-desc">Duplicate guard &amp; Sheets</span>
+              </div>
+            </li>
+          </ol>
+          <p id="progressSubNote" class="progress-subnote hidden"></p>
+        </div>
+
+        <div id="uploadError" class="alert alert-error hidden" role="alert"></div>
+
+        <div class="verify-action-bar">
+          <span class="verify-hint">Fact-only Gemini extraction &rarr; Python <code class="mono">Decimal</code> verification &rarr; Firestore duplicate check</span>
+          <button id="verifyBtn" type="submit" class="btn btn-primary" disabled>
+            <span id="verifySpinner" class="spinner hidden" aria-hidden="true"></span>
+            <span id="verifyBtnText">Run Verification</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Verification Result / Printable AP Voucher -->
+    <section id="resultSection" class="panel result-section hidden" aria-labelledby="resultHeading">
+      <!-- Print-Only Formal Voucher Masthead -->
+      <div class="print-only print-masthead">
+        <div>
+          <div class="print-brand">BillGuard AI — AP Verification &amp; Payment Voucher</div>
+          <div class="print-sub">Deterministic 3-Way Match &amp; GST Audit Record</div>
+        </div>
+        <div class="print-meta mono">
+          <div>Printed: <span id="printTimestamp"></span></div>
+          <div>Key: <span id="printCompositeKey"></span></div>
+        </div>
+      </div>
+
+      <div id="resultBanner" class="result-banner">
+        <div class="banner-main">
+          <div class="badge-row">
+            <span id="statusBadge" class="status-badge">APPROVED</span>
+            <span id="matchingModePill" class="scope-pill mono">3-Way Match</span>
+            <span id="sheetsSyncBadge" class="sync-pill mono">Sheets: N/A</span>
+            <div id="resultReasonTags" class="reason-tag-group"></div>
+          </div>
+          <h2 id="resultHeading" class="result-summary-text"></h2>
+        </div>
+
+        <div class="banner-right">
+          <button id="printVoucherBtn" type="button" class="btn btn-secondary btn-sm no-print" title="Print or Save PDF AP Payment / Hold Voucher">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 6 2 18 2 18 9" />
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+              <rect x="6" y="14" width="12" height="8" />
+            </svg>
+            Print Voucher
+          </button>
+          <div class="banner-keys mono">
+            <span><span class="key-k">KEY</span> <code id="resultCompositeKey"></code></span>
+            <span><span class="key-k">ID</span> <code id="resultRecordId"></code></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Document Metadata Strip -->
+      <div id="docMetaStrip" class="doc-meta-strip"></div>
+
+      <!-- Manual Approval Banner -->
+      <div id="manualApprovalBanner" class="alert alert-success hidden"></div>
+
+      <!-- Duplicate Original Link Banner -->
+      <div id="duplicateBanner" class="alert alert-duplicate hidden"></div>
+
+      <!-- Financial Reconciliation Strip -->
+      <div class="recon-strip">
+        <div class="recon-cell">
+          <span class="recon-label">Billed Total</span>
+          <strong id="kpiBilled" class="recon-value mono">Rs 0.00</strong>
+          <span class="recon-sub">Stated invoice grand total</span>
+        </div>
+        <div class="recon-cell">
+          <span class="recon-label">Verified Payable</span>
+          <strong id="kpiPayable" class="recon-value mono text-teal">Rs 0.00</strong>
+          <span class="recon-sub">Deliverable value incl. GST</span>
+        </div>
+        <div id="kpiOverbilledCard" class="recon-cell">
+          <span class="recon-label">Overbilled / Variance</span>
+          <strong id="kpiOverbilled" class="recon-value mono">Rs 0.00</strong>
+          <span class="recon-sub">Prevented overpayment</span>
+        </div>
+      </div>
+
+      <!-- Short-Pay / Credit Note Box (FLAGGED non-duplicate bills) -->
+      <div id="shortPayBox" class="short-pay-box hidden">
+        <div class="short-pay-left">
+          <div class="short-pay-title">Short-Pay &amp; Credit Note Settlement Split</div>
+          <div class="short-pay-metrics">
+            <div class="sp-metric">
+              <span class="sp-label">Verified Payable Now</span>
+              <strong id="spPayableNow" class="sp-val mono text-teal">Rs 0.00</strong>
+            </div>
+            <span class="sp-divider" aria-hidden="true"></span>
+            <div class="sp-metric">
+              <span class="sp-label">Hold Pending Credit Note</span>
+              <strong id="spHoldDelta" class="sp-val mono text-crimson">Rs 0.00</strong>
+            </div>
+          </div>
+        </div>
+        <div class="short-pay-actions no-print">
+          <button id="copyManagerNoteBtn" type="button" class="btn btn-secondary btn-sm">Copy Manager Note</button>
+        </div>
+      </div>
+
+      <!-- Tax / Subtotal Breakdown Strip -->
+      <div id="taxBreakdownStrip" class="tax-strip hidden"></div>
+
+      <!-- 5-Point Deterministic Proof, Optical Evidence & Fact-Only JSON -->
+      <div id="explainabilityBlock" class="sub-panel">
+        <div class="sub-panel-header">
+          <div>
+            <h3 class="sub-panel-title">Deterministic Verification Proof</h3>
+            <p class="sub-panel-caption">Pure Python <code class="mono">Decimal</code> audit over fact-only Gemini extractions (zero AI verdict fields)</p>
+          </div>
+        </div>
+
+        <div id="auditChecklistGrid" class="checklist-grid"></div>
+        <div id="docEvidenceGrid" class="evidence-grid no-print"></div>
+
+        <details id="rawJsonDrawer" class="json-drawer no-print">
+          <summary>
+            <span>Fact-Only Extracted JSON (Zero-Trust Audit Proof)</span>
+            <span class="json-drawer-hint mono">extra="forbid" &bull; 0 approval keys</span>
+          </summary>
+          <div class="json-drawer-body">
+            <div class="json-drawer-toolbar">
+              <div class="json-tabs" role="tablist" aria-label="Extracted document JSON tabs">
+                <button type="button" class="json-tab active" data-json-tab="invoice">Invoice</button>
+                <button type="button" class="json-tab" data-json-tab="po">Purchase Order</button>
+                <button type="button" class="json-tab" data-json-tab="dn">Delivery Note</button>
+              </div>
+              <button id="copyJsonBtn" type="button" class="btn btn-secondary btn-xs">Copy JSON</button>
+            </div>
+            <pre id="rawJsonPre" class="json-pre mono"></pre>
+          </div>
+        </details>
+      </div>
+
+      <!-- Line-Level 3-Way Match Table -->
+      <div id="lineComparisonBlock" class="sub-panel hidden">
+        <div class="sub-panel-header">
+          <h3 class="sub-panel-title">Line-Item 3-Way Comparison</h3>
+          <span class="sub-panel-caption">Variance rows marked in crimson &bull; Handwritten overrides tagged</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table line-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Item Description</th>
+                <th class="num">PO Qty</th>
+                <th class="num">Delivered</th>
+                <th class="num">Invoiced</th>
+                <th class="num">Unit Price</th>
+                <th class="num">Billed Amt</th>
+                <th class="num">Payable Amt</th>
+                <th class="num">Variance (w/ GST)</th>
+              </tr>
+            </thead>
+            <tbody id="lineComparisonBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Discrepancies & Review Reasons -->
+      <div id="findingsBlock" class="sub-panel hidden">
+        <div class="sub-panel-header">
+          <h3 class="sub-panel-title">Audit Findings</h3>
+          <span id="findingsCount" class="count-pill mono">0</span>
+        </div>
+        <ul id="findingsList" class="findings-list"></ul>
+      </div>
+
+      <!-- Print-Only Sign-Off Block for Tally / Accounting -->
+      <div class="print-only print-signoff">
+        <div class="signoff-col">
+          <div class="signoff-line"></div>
+          <div class="signoff-label">Prepared By (AP Executive)</div>
+          <div class="signoff-date">Date: ____ / ____ / 20____</div>
+        </div>
+        <div class="signoff-col">
+          <div class="signoff-line"></div>
+          <div class="signoff-label">Verified By (Accounts Manager)</div>
+          <div class="signoff-date">Date: ____ / ____ / 20____</div>
+        </div>
+        <div class="signoff-col">
+          <div class="signoff-line"></div>
+          <div class="signoff-label">Approved By (Finance / Director)</div>
+          <div class="signoff-date">Date: ____ / ____ / 20____</div>
+        </div>
+      </div>
+
+      <!-- Multi-Channel Vendor Dispute Hub (Saved Contacts + Gmail + WhatsApp + Copy) -->
+      <div id="disputePanel" class="sub-panel dispute-panel no-print hidden">
+        <div class="sub-panel-header">
+          <div>
+            <h3 class="sub-panel-title">Vendor Dispute Notice</h3>
+            <p class="dispute-vendor-meta">
+              To: <strong id="disputeVendor"></strong>
+              <span id="disputeSourceTag" class="scope-pill mono">Gemini Draft</span>
+              <span id="contactSavedHint" class="saved-hint hidden">Contact remembered</span>
+            </p>
+          </div>
+          <div class="dispute-actions">
+            <button id="copyDraftBtn" type="button" class="btn btn-secondary btn-xs">Copy Email</button>
+            <button id="copyWhatsappBtn" type="button" class="btn btn-secondary btn-xs">Copy WhatsApp</button>
+            <a id="gmailDraftLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs">Open in Gmail</a>
+            <a id="whatsappDraftLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-teal btn-xs">WhatsApp</a>
+            <a id="mailtoDraftLink" href="#" class="btn btn-ghost btn-xs" title="Open default desktop mail client">mailto</a>
+          </div>
+        </div>
+
+        <div class="hitl-notice" role="note">
+          <strong>Human-in-the-Loop:</strong> Review and edit before sending. Vendor email &amp; WhatsApp are saved locally per vendor for repeat follow-ups.
+        </div>
+
+        <div class="recipient-grid">
+          <div class="form-group">
+            <label for="disputeRecipientEmail">Vendor Billing Email</label>
+            <input id="disputeRecipientEmail" type="email" class="form-input" placeholder="billing@vendor.in" />
+          </div>
+          <div class="form-group">
+            <label for="disputeVendorPhone">Vendor WhatsApp Number</label>
+            <input id="disputeVendorPhone" type="tel" class="form-input mono" placeholder="919876543210" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="disputeSubject">Subject</label>
+          <input id="disputeSubject" type="text" class="form-input" />
+        </div>
+        <div class="form-group">
+          <label for="disputeBody">Message Body</label>
+          <textarea id="disputeBody" rows="8" class="form-textarea"></textarea>
+        </div>
+
+        <details class="whatsapp-preview-details">
+          <summary>Preview WhatsApp message</summary>
+          <pre id="whatsappPreviewPre" class="whatsapp-preview-pre"></pre>
+        </details>
+      </div>
+
+      <!-- Manual Approve Panel (with Duplicate Double-Pay Guardrail) -->
+      <div id="manualApprovePanel" class="sub-panel approve-panel no-print hidden">
+        <div class="sub-panel-header">
+          <div>
+            <h3 class="sub-panel-title">Manual Approval Override</h3>
+            <p class="sub-panel-caption">Approve a partial payable amount or clear a reviewed scan. Syncs to Google Sheets and Approved CSV.</p>
+          </div>
+        </div>
+
+        <div id="duplicateApproveWarning" class="duplicate-guard-box hidden" role="alert">
+          <div class="duplicate-guard-title">Double-Payment Risk — Duplicate Invoice</div>
+          <p id="duplicateGuardText" class="duplicate-guard-text">
+            This submission duplicates an existing record in Firestore. Approving it will log a second payable entry.
+          </p>
+          <label class="duplicate-guard-check">
+            <input id="confirmDuplicateOverride" type="checkbox" />
+            <span>I have checked the original record and intentionally authorize a duplicate override.</span>
+          </label>
+        </div>
+
+        <form id="manualApproveForm" class="approve-form">
+          <div class="approve-grid">
+            <div class="form-group">
+              <label for="approverName">Reviewer Name</label>
+              <input id="approverName" type="text" class="form-input" value="Finance Reviewer" required maxlength="100" />
+            </div>
+            <div class="form-group">
+              <label for="overridePayable">Approved Payable (Rs)</label>
+              <input id="overridePayable" type="text" class="form-input mono" placeholder="e.g., 5000.00" />
+            </div>
+            <div class="form-group">
+              <label for="approvalNote">Audit Note</label>
+              <input id="approvalNote" type="text" class="form-input" value="Manually reviewed and approved for payment." maxlength="500" />
+            </div>
+          </div>
+
+          <details id="correctionDetails" class="correction-details">
+            <summary>Correct extracted metadata (optional for blurry scans)</summary>
+            <div class="approve-grid correction-grid">
+              <div class="form-group">
+                <label for="correctedVendor">Corrected Vendor</label>
+                <input id="correctedVendor" type="text" class="form-input" placeholder="Keep extracted" />
+              </div>
+              <div class="form-group">
+                <label for="correctedInvoiceNo">Corrected Invoice #</label>
+                <input id="correctedInvoiceNo" type="text" class="form-input mono" placeholder="e.g., invoice #" />
+              </div>
+              <div class="form-group">
+                <label for="correctedGrandTotal">Corrected Billed Total (Rs)</label>
+                <input id="correctedGrandTotal" type="text" class="form-input mono" placeholder="e.g., 5000.00" />
+              </div>
+            </div>
+          </details>
+
+          <div id="approveError" class="alert alert-error hidden" role="alert"></div>
+
+          <div class="approve-footer">
+            <button id="confirmApproveBtn" type="submit" class="btn btn-teal btn-sm">
+              <span id="approveSpinner" class="spinner hidden" aria-hidden="true"></span>
+              <span>Confirm Manual Approval</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Audit Log Panel (Search + DUPLICATE Tab + Filtered CSV Export) -->
+    <section id="auditSection" class="panel audit-section no-print" aria-labelledby="auditHeading">
+      <div class="audit-header">
+        <div class="audit-title-group">
+          <h2 id="auditHeading" class="panel-title">Verification Audit Log</h2>
+          <span id="auditCountPill" class="count-pill mono">0</span>
+        </div>
+
+        <div class="audit-toolbar">
+          <div class="search-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input id="auditSearchInput" type="search" class="search-input" placeholder="Search vendor, INV #, PO #..." aria-label="Search audit log" />
+          </div>
+
+          <div class="filter-pills" role="group" aria-label="Filter verifications by status">
+            <button type="button" class="filter-pill active" data-filter="">All</button>
+            <button type="button" class="filter-pill" data-filter="APPROVED">Approved</button>
+            <button type="button" class="filter-pill" data-filter="FLAGGED">Flagged</button>
+            <button type="button" class="filter-pill" data-filter="DUPLICATE">Duplicate</button>
+            <button type="button" class="filter-pill" data-filter="NEEDS_REVIEW">Needs Review</button>
+          </div>
+
+          <button id="exportFilteredCsvBtn" type="button" class="btn btn-secondary btn-xs" title="Download currently filtered rows as CSV">
+            Export Filtered CSV
+          </button>
+          <button id="refreshAuditBtn" type="button" class="btn btn-ghost btn-xs" title="Refresh from Firestore">Refresh</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table audit-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Vendor</th>
+              <th>Invoice #</th>
+              <th>Scope &amp; Refs</th>
+              <th>Reason Tags</th>
+              <th class="num">Billed</th>
+              <th class="num">Payable</th>
+              <th>Sheets</th>
+              <th>Timestamp</th>
+            </tr>
+          </thead>
+          <tbody id="auditTableBody">
+            <tr>
+              <td colspan="9" class="empty-row">Loading verification ledger...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Vendor Risk & Spend Rollup (Collapsible) -->
+    <details id="vendorRollupSection" class="panel rollup-panel no-print">
+      <summary class="rollup-summary">
+        <div class="rollup-summary-left">
+          <h2 class="panel-title">Vendor Risk &amp; Spend Rollup</h2>
+          <span id="vendorRollupCount" class="count-pill mono">0 vendors</span>
+        </div>
+        <span class="rollup-hint">Click any vendor to filter Audit Log</span>
+      </summary>
+      <div class="rollup-body">
+        <div class="table-wrap">
+          <table class="data-table rollup-table">
+            <thead>
+              <tr>
+                <th>Vendor</th>
+                <th class="num">Total Bills</th>
+                <th class="num">Approved Spend</th>
+                <th class="num">Overbilling Blocked</th>
+                <th class="num">Duplicates</th>
+                <th>Risk Profile</th>
+              </tr>
+            </thead>
+            <tbody id="vendorRollupBody">
+              <tr>
+                <td colspan="6" class="empty-row">No vendor data yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </main>
+
+  <footer class="footer no-print">
+    <div class="container footer-inner">
+      <span>BillGuard AI &mdash; Deterministic AP Guardrail</span>
+      <span id="footerProject" class="mono">Project: gemini-sprints26hyd-1245</span>
+    </div>
+  </footer>
+
+  <!-- Document Lightbox Modal -->
+  <div id="lightboxModal" class="modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="lightboxTitle">
+    <div class="modal-card modal-lightbox">
+      <div class="modal-header">
+        <h3 id="lightboxTitle" class="modal-title">Document Preview</h3>
+        <button id="closeLightboxBtn" type="button" class="btn-close-modal" aria-label="Close preview">&times;</button>
+      </div>
+      <div class="lightbox-body">
+        <img id="lightboxImg" src="" alt="Zoomed document preview" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Demo Confirmation Modal -->
+  <div id="resetModal" class="modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+    <div class="modal-card modal-confirm">
+      <div class="modal-header">
+        <h3 id="resetModalTitle" class="modal-title">Clear All Verification Records?</h3>
+        <button id="closeResetModalBtn" type="button" class="btn-close-modal" aria-label="Close dialog">&times;</button>
+      </div>
+      <p class="modal-desc">
+        Deletes all records in Firestore <code class="mono">verifications</code> (across all vendors) so you can start a fresh verification run.
+      </p>
+      <div class="modal-actions">
+        <button id="cancelResetBtn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+        <button id="confirmResetBtn" type="button" class="btn btn-danger btn-sm">
+          <span id="resetSpinner" class="spinner hidden" aria-hidden="true"></span>
+          <span>Delete All Records</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=6"></script>
+</body>
+</html>
